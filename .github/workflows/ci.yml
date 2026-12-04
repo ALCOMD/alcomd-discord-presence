@@ -41,10 +41,5 @@ jobs:
       - name: Build a development package
         shell: bash
         run: |
-          openssl_bin=openssl
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            openssl_bin="$(brew --prefix openssl@3)/bin/openssl"
-          fi
-          "$openssl_bin" genpkey -algorithm ED25519 -out target/ci-key.pem
-          python tools/package.py --openssl "$openssl_bin" --component target/extension.wasm --key target/ci-key.pem --out target/ALCOMD-Discord-Presence.alcomdextension
+          python tools/package.py --component target/extension.wasm --out target/ALCOMD-Discord-Presence.alcomdextension
           git diff --exit-code

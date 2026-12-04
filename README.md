@@ -20,6 +20,8 @@ cargo run --locked --manifest-path tools/component/Cargo.toml --target-dir targe
 python tools/package.py --component target/extension.wasm --out target/ALCOMD-Discord-Presence.alcomdextension
 ```
 
+The archive contains the root `package.json` manifest and the compiled WASM component.
+
 Install the local package through **Extensions** in an ALCOMD build supporting M9. Open the extension details and review the required permissions and local target. Select **Enable** once. Open the extension to review the latest connection status and preview or change privacy settings. Saving settings updates the preview. Closing the ALCOMD window leaves the extension running. Select **Disable** to clear the activity and stop the background guest.
 
 Windows and macOS verify the declared Discord signing identity. On Linux the manifest targets the system package's `/usr/share/discord/Discord` executable.

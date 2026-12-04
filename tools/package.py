@@ -1,8 +1,11 @@
 """Assemble the Discord Presence extension archive."""
 
 import argparse
+import json
 from pathlib import Path
 import zipfile
+
+MANIFEST = "package.json"
 
 
 def main() -> None:
@@ -13,13 +16,14 @@ def main() -> None:
     if args.out.suffix != ".alcomdextension":
         parser.error("output must end in .alcomdextension")
 
-    template = Path(__file__).resolve().parents[1] / "alcomd-extension.toml"
-    manifest = template.read_bytes()
+    manifest = (Path(__file__).resolve().parents[1] / MANIFEST).read_bytes()
+    if not isinstance(json.loads(manifest.decode("utf-8")), dict):
+        parser.error("package.json must be a JSON object")
     component = args.component.read_bytes()
     if not component.startswith(b"\x00asm\x0d\x00\x01\x00") or len(component) > 32 * 1024 * 1024:
         parser.error("a bounded WebAssembly component is required")
     entries = {
-        "alcomd-extension.toml": manifest,
+        MANIFEST: manifest,
         "component/extension.wasm": component,
     }
     with zipfile.ZipFile(args.out, "x", compression=zipfile.ZIP_STORED, allowZip64=False) as archive:

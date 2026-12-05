@@ -43,3 +43,6 @@ jobs:
         run: |
           python tools/package.py --component target/extension.wasm --out target/ALCOMD-Discord-Presence.alcomdextension
           git diff --exit-code
+      - name: Build the GitHub Release assets
+        shell: bash
+        run: python tools/package.py --component target/extension.wasm --release-dir target/release

@@ -6,7 +6,7 @@ The extension uses the public `background-integration-v1` WIT. The frozen WIT sn
 
 ## Install
 
-Add the [Discord Presence extension source](https://github.com/ALCOMD/alcomd-discord-presence/releases/latest/download/index.json) to ALCOMD. The [releases page](https://github.com/ALCOMD/alcomd-discord-presence/releases) also offers the `.alcomdextension` archive for local installation.
+Open the [Discord Presence listing](https://alcomd.github.io/alcomd-discord-presence/) and select **Install in ALCOMD**, or add the [extension source URL](https://alcomd.github.io/alcomd-discord-presence/sources/com.vrclearn.alcomd-discord-presence.json) in ALCOMD. The [releases page](https://github.com/ALCOMD/alcomd-discord-presence/releases) also offers the `.alcomdextension` archive for local installation.
 
 ## Build a development package
 
@@ -25,5 +25,17 @@ The archive contains the root `package.json` manifest and the compiled WASM comp
 Install the local package through **Extensions** in an ALCOMD build supporting M9. Open the extension details and review the required permissions and local target. Select **Enable** once. Open the extension to review the latest connection status and preview or change privacy settings. Saving settings updates the preview. Closing the ALCOMD window leaves the extension running. Select **Disable** to clear the activity and stop the background guest.
 
 Windows and macOS verify the declared Discord signing identity. On Linux the manifest targets the system package's `/usr/share/discord/Discord` executable.
+
+## Publish a release
+
+After building `target/extension.wasm`, generate the release assets in a new directory.
+
+```sh
+python tools/package.py --component target/extension.wasm --release-dir target/release
+```
+
+Upload the three generated files to a GitHub Release with a tag that matches the version in `package.json` with a `v` prefix. The release contains the extension archive, a byte-identical copy of its root `package.json`, and `SHA256SUMS.txt` covering both files.
+
+Publishing a release runs **Publish extension listing**. The workflow uses the [ALCOMD Extension Listing template](https://github.com/ALCOMD/Template-Extension-Listing) to generate the Pages site and its extension source from the public GitHub Releases. See the [changelog](CHANGELOG.md) for version details.
 
 The source is licensed under AGPL-3.0-only. The vendored WIT files are from the [ALCOMD public extension contract](https://github.com/ALCOMD/ALCOMD/tree/main/specs/extensions/wit/extension-v1).

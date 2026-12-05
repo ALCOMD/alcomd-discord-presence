@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: The validated stable tag for the Ubuntu release artifact
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -19,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -46,3 +53,17 @@ jobs:
       - name: Build the GitHub Release assets
         shell: bash
         run: python tools/package.py --component target/extension.wasm --release-dir target/release
+      - name: Verify the release artifact
+        if: inputs.release_tag != '' && matrix.os == 'ubuntu-22.04'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python -B tools/publish_release.py verify --tag "$RELEASE_TAG" --assets target/release
+      - name: Upload the verified release artifact
+        if: inputs.release_tag != '' && matrix.os == 'ubuntu-22.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: discord-presence-release-${{ inputs.release_tag }}
+          path: target/release/
+          if-no-files-found: error
+          overwrite: true

@@ -5,6 +5,10 @@ It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Se
 
 ## [Unreleased]
 
+### Added
+
+- Build and verify release assets in GitHub Actions, publish from a matching stable version tag, and preview the assets before tagging.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

@@ -28,14 +28,8 @@ Windows and macOS verify the declared Discord signing identity. On Linux the man
 
 ## Publish a release
 
-After building `target/extension.wasm`, generate the release assets in a new directory.
+Set the new stable version in `package.json` and add its notes to the [changelog](CHANGELOG.md). To preview the release, run **Build and publish a release** in GitHub Actions, select the prepared ref, and enter its `X.Y.Z` version. The run checks the version and builds the candidate on Windows, Ubuntu, and macOS. Its artifact contains the three verified release files.
 
-```sh
-python tools/package.py --component target/extension.wasm --release-dir target/release
-```
-
-Upload the three generated files to a GitHub Release with a tag that matches the version in `package.json` with a `v` prefix. The release contains the extension archive, a byte-identical copy of its root `package.json`, and `SHA256SUMS.txt` covering both files.
-
-Publishing a release runs **Publish extension listing**. The workflow uses the [ALCOMD Extension Listing template](https://github.com/ALCOMD/Template-Extension-Listing) to generate the Pages site and its extension source from the public GitHub Releases. See the [changelog](CHANGELOG.md) for version details.
+Push a new `vX.Y.Z` tag for the prepared commit to publish. After CI succeeds, the workflow publishes the verified archive, a byte-identical copy of its root `package.json`, and `SHA256SUMS.txt` covering both files. The tagged workflow starts **Publish extension listing** on the default branch. That workflow uses the [ALCOMD Extension Listing template](https://github.com/ALCOMD/Template-Extension-Listing) to generate the Pages site and its extension source from the public GitHub Releases. A manual preview ends after the artifact upload.
 
 The source is licensed under AGPL-3.0-only. The vendored WIT files are from the [ALCOMD public extension contract](https://github.com/ALCOMD/ALCOMD/tree/main/specs/extensions/wit/extension-v1).

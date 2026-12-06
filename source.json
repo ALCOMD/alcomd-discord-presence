@@ -6,6 +6,8 @@
         "url": "https://github.com/ALCOMD"
     },
     "siteUrl": "https://alcomd.github.io/alcomd-discord-presence/",
+    "bannerUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/banner.png",
+    "bannerDarkUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/banner-dark.png",
     "infoLink": {
         "url": "https://github.com/ALCOMD/alcomd-discord-presence",
         "text": "View on GitHub"

@@ -27,7 +27,7 @@ def manifest_for(tag, data):
     manifest = json.loads(data.decode("utf-8"))
     if not isinstance(manifest, dict) or manifest.get("version") != version_for(tag):
         raise ValueError(f"package.json version must match {tag}.")
-    for key in ("id", "name"):
+    for key in ("id", "displayName"):
         value = manifest.get(key)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"package.json must declare {key}.")
@@ -63,7 +63,7 @@ def verify_assets(tag, directory):
             raise ValueError("The archive must contain the same root package.json as the standalone manifest.")
         if package.testzip() is not None:
             raise ValueError("The archive contains a corrupt entry.")
-    return identity["name"], assets, digests
+    return identity["displayName"], assets, digests
 
 
 def gh(*args):

@@ -6,7 +6,7 @@ The extension uses the public `background-integration-v1` WIT. The frozen WIT sn
 
 ## Install
 
-Open the [Discord Presence listing](https://alcomd.github.io/alcomd-discord-presence/) and select **Install in ALCOMD**, or add the [extension source URL](https://alcomd.github.io/alcomd-discord-presence/sources/com.vrclearn.alcomd-discord-presence.json) in ALCOMD. The [releases page](https://github.com/ALCOMD/alcomd-discord-presence/releases) also offers the `.alcomdextension` archive for local installation.
+Open the [Discord Presence listing](https://alcomd.github.io/alcomd-discord-presence/) and select **Install in ALCOMD**, or add the [extension source URL](https://alcomd.github.io/alcomd-discord-presence/com.vrclearn.alcomd-discord-presence/index.json) in ALCOMD. The [releases page](https://github.com/ALCOMD/alcomd-discord-presence/releases) also offers the `.alcomdextension` archive for local installation.
 
 ## Build a development package
 

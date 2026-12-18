@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "pages": [
+        {
+            "id": "presence",
+            "title": "Discord Presence",
+            "components": ["section", "form", "detail", "checkbox", "input", "button", "text"]
+        }
+    ]
+}

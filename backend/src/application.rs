@@ -1,156 +1,106 @@
-//! Discord desktop presence implemented as a sandboxed extension guest.
-#![forbid(unsafe_code)]
+//! Settings and activity projection. External responses are reduced to opt-in fields.
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::Path;
 
-/// Returns the stable extension identifier.
-#[must_use]
-pub const fn extension_id() -> &'static str {
-    "com.vrclearn.alcomd-discord-presence"
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Settings {
+    pub project: bool,
+    pub version: bool,
+    pub count: bool,
+    pub custom: String,
 }
 
-#[path = "protocol.rs"]
-mod protocol;
-#[path = "ui.rs"]
-mod ui;
+impl Settings {
+    pub fn checked(mut self) -> Option<Self> {
+        if self.custom.chars().count() > 128 {
+            return None;
+        }
+        self.custom = normalize_text(&self.custom);
+        Some(self)
+    }
 
-use crate::bindings;
+    pub fn load(root: &Path) -> Self {
+        let mut bytes = Vec::new();
+        File::open(root.join("settings.json"))
+            .and_then(|file| file.take(2049).read_to_end(&mut bytes))
+            .ok()
+            .filter(|size| *size <= 2048)
+            .and_then(|_| serde_json::from_slice::<Settings>(&bytes).ok())
+            .and_then(Settings::checked)
+            .unwrap_or_default()
+    }
 
-use std::cell::RefCell;
+    pub fn save(&self, root: &Path) -> io::Result<()> {
+        fs::create_dir_all(root)?;
+        let staging = root.join(format!(".settings-{}.tmp", std::process::id()));
+        let mut file = File::create_new(&staging)?;
+        let result = (|| {
+            file.write_all(&serde_json::to_vec(self)?)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&staging, root.join("settings.json"))
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(staging);
+        }
+        result
+    }
 
-use bindings::alcomd::extension::{host_data, host_projects, host_unity_sessions, types};
-use bindings::exports::alcomd::extension::{guest_background, guest_lifecycle, guest_ui};
-use serde::{Deserialize, Serialize};
-
-const SETTINGS: &str = "presence-settings";
-
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-struct Settings {
-    show_project: bool,
-    show_version: bool,
-    show_count: bool,
-    custom_text: String,
+    pub fn needs_project(&self) -> bool {
+        self.project || self.version
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-struct Activity {
+pub(crate) struct Activity {
     #[serde(rename = "type")]
-    kind: u8,
-    details: String,
+    pub kind: u8,
+    pub details: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    state: Option<String>,
+    pub state: Option<String>,
 }
 
-#[derive(Default)]
-struct Runtime {
-    connection: protocol::Presence,
-    observation: Option<host_unity_sessions::Observation>,
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Project {
+    display_name: Option<String>,
+    unity_version: Option<String>,
 }
 
-thread_local! {
-    static RUNTIME: RefCell<Runtime> = RefCell::new(Runtime::default());
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Observation {
+    pub editor_count: u32,
+    pub current_session: Option<Session>,
 }
 
-pub(super) struct Guest;
-
-impl guest_lifecycle::Guest for Guest {
-    fn activate(_: types::ActivationContext) -> Result<(), types::ExtensionError> {
-        Ok(())
-    }
-
-    fn deactivate(_: types::StopReason) -> Result<(), types::ExtensionError> {
-        RUNTIME.with(|runtime| {
-            let mut runtime = runtime.borrow_mut();
-            if runtime.connection.clear_and_close() {
-                Ok(())
-            } else {
-                Err(types::ExtensionError {
-                    code: types::ErrorCode::ResourceLimit,
-                    diagnostic_id: None,
-                })
-            }
-        })
-    }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Session {
+    pub project_id: String,
 }
 
-impl guest_background::Guest for Guest {
-    fn tick() -> Result<(), types::ExtensionError> {
-        let settings = load_settings().0;
-        let observation = host_unity_sessions::current().ok();
-        let activity = activity_for_observation(&settings, observation.as_ref());
-        RUNTIME.with(|runtime| {
-            let mut runtime = runtime.borrow_mut();
-            runtime.connection.tick(activity.as_ref());
-            runtime.observation = observation;
-        });
-        Ok(())
-    }
-}
-
-impl guest_ui::Guest for Guest {
-    fn open(_: String, locale: String) -> guest_ui::UiDocument {
-        ui::open(locale)
-    }
-    fn refresh(_: String) -> guest_ui::UiDocument {
-        ui::document(None)
-    }
-    fn dispatch(_: String, action: guest_ui::UiAction) -> guest_ui::UiDocument {
-        ui::dispatch(action)
-    }
-    fn close(_: String) {}
-}
-
-fn load_settings() -> (Settings, Option<u64>) {
-    if let Ok(Some(record)) = host_data::get(SETTINGS) {
-        let settings = serde_json::from_slice::<Settings>(&record.bytes).unwrap_or_default();
-        let custom_text = normalize_text(&settings.custom_text);
-        (
-            Settings {
-                custom_text,
-                ..settings
-            },
-            Some(record.key_revision),
-        )
-    } else {
-        (Settings::default(), None)
-    }
-}
-
-fn activity_for_observation(
-    settings: &Settings,
-    observation: Option<&host_unity_sessions::Observation>,
-) -> Option<Activity> {
-    let observation = observation?;
-    let session = observation.current_session.as_ref()?;
-    let summary = if settings.show_project || settings.show_version {
-        host_projects::get_summary(&session.project_id).ok()
-    } else {
-        None
-    };
-    Some(activity(
-        settings,
-        summary.as_ref(),
-        observation.editor_count,
-    ))
-}
-
-fn activity(settings: &Settings, project: Option<&types::ProjectSummary>, count: u32) -> Activity {
-    let details = if settings.custom_text.is_empty() {
+pub(crate) fn activity(settings: &Settings, project: Option<&Project>, count: u32) -> Activity {
+    let details = if settings.custom.is_empty() {
         "Editing in Unity".to_owned()
     } else {
-        settings.custom_text.clone()
+        settings.custom.clone()
     };
     let mut summary = Vec::new();
-    if settings.show_project
-        && let Some(project) = project
+    if settings.project
+        && let Some(name) = project.and_then(|project| project.display_name.as_deref())
     {
-        summary.push(normalize_text(&project.display_name));
+        summary.push(normalize_text(name));
     }
-    if settings.show_version
+    if settings.version
         && let Some(version) = project.and_then(|project| project.unity_version.as_deref())
     {
         summary.push(format!("Unity {version}"));
     }
-    if settings.show_count {
+    if settings.count {
         summary.push(if count == 1 {
             "1 editor".to_owned()
         } else {
@@ -179,28 +129,33 @@ mod tests {
 
     #[test]
     fn privacy_defaults_render_only_generic_unity_and_opt_ins_are_bounded() {
-        let summary = types::ProjectSummary {
-            project_id: "private-id".into(),
-            display_name: "Synthetic project".into(),
-            kind: types::ProjectKind::Vpm,
-            unity_version: Some("2022.3.22f1".into()),
-            revision: 1,
-        };
-        assert_eq!(
-            activity(&Settings::default(), Some(&summary), 3).state,
-            None
-        );
+        let project: Project = serde_json::from_value(serde_json::json!({
+            "projectId":"private-id", "rootPath":"private-path",
+            "displayName":"Synthetic project", "unityVersion":"2022.3.22f1"
+        }))
+        .expect("project");
+        let defaults = Settings::default();
+        assert!(!defaults.needs_project());
+        assert_eq!(activity(&defaults, Some(&project), 3).state, None);
         let settings = Settings {
-            show_count: true,
-            show_version: true,
+            count: true,
+            version: true,
             ..Settings::default()
         };
-        let rendered = activity(&settings, Some(&summary), 3);
+        let rendered = activity(&settings, Some(&project), 3);
         assert_eq!(rendered.details, "Editing in Unity");
         assert_eq!(
             rendered.state.as_deref(),
             Some("Unity 2022.3.22f1 • 3 editors")
         );
         assert_eq!(normalize_text(&"界".repeat(130)).chars().count(), 128);
+        assert!(
+            Settings {
+                custom: "界".repeat(129),
+                ..settings
+            }
+            .checked()
+            .is_none()
+        );
     }
 }

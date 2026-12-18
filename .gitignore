@@ -1,6 +1,5 @@
 /target/
 /backend/target/
-/tools/component/target/
 *.alcomdextension
 *.pem
 *.key

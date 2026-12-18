@@ -1,9 +1,8 @@
 use serde_json::{Value, json};
 
-use super::{Activity, bindings::alcomd::extension::host_local_ipc as ipc};
+use super::{Activity, ipc};
 
 const APPLICATION_ID: &str = "1536569303653154996";
-const TARGET: &str = "discord";
 const MAX_PAYLOAD: usize = 65_528;
 const DEADLINE_TICKS: u8 = 4;
 
@@ -24,8 +23,8 @@ pub(super) struct Presence {
     failed: bool,
 }
 
-struct Connection {
-    channel: ipc::Connection,
+struct Connection<T = ipc::Desktop> {
+    channel: T,
     buffer: Vec<u8>,
     ready: bool,
     last: Option<Activity>,
@@ -59,9 +58,11 @@ impl Presence {
                 self.connection = Some(connection);
                 return;
             }
-            let _ = ipc::close(&connection.channel.channel);
             self.failed = true;
             self.delay();
+            return;
+        }
+        if activity.is_none() {
             return;
         }
         if self.wait > 0 {
@@ -74,8 +75,7 @@ impl Presence {
                 self.failed = false;
             }
             Err(error) => {
-                self.failed =
-                    !matches!(error, ipc::IpcError::Unavailable | ipc::IpcError::TimedOut);
+                self.failed = !matches!(error, ipc::Error::Unavailable | ipc::Error::TimedOut);
                 self.delay();
             }
         }
@@ -90,31 +90,28 @@ impl Presence {
         let Some(mut connection) = self.connection.take() else {
             return true;
         };
-        let clear =
-            if connection.ready && (connection.last.is_some() || connection.pending.is_some()) {
-                connection
-                    .set_activity(None)
-                    .and_then(|()| {
-                        for _ in 0..2 {
-                            connection.read()?;
-                            if connection.pending.is_none() {
-                                return Ok(());
-                            }
+        if connection.ready && (connection.last.is_some() || connection.pending.is_some()) {
+            connection
+                .set_activity(None)
+                .and_then(|()| {
+                    for _ in 0..2 {
+                        connection.read()?;
+                        if connection.pending.is_none() {
+                            return Ok(());
                         }
-                        Err(ipc::IpcError::TimedOut)
-                    })
-                    .is_ok()
-            } else {
-                true
-            };
-        let _ = ipc::close(&connection.channel.channel);
-        clear
+                    }
+                    Err(ipc::Error::TimedOut)
+                })
+                .is_ok()
+        } else {
+            true
+        }
     }
 }
 
 impl Connection {
-    fn connect() -> Result<Self, ipc::IpcError> {
-        let channel = ipc::connect(TARGET)?;
+    fn connect() -> Result<Self, ipc::Error> {
+        let channel = ipc::Desktop::connect()?;
         let connection = Self {
             channel,
             buffer: Vec::new(),
@@ -124,14 +121,11 @@ impl Connection {
             nonce: 0,
             waiting_ticks: 0,
         };
-        if let Err(error) = connection.send_json(0, &json!({"v": 1, "client_id": APPLICATION_ID})) {
-            let _ = ipc::close(&connection.channel.channel);
-            return Err(error);
-        }
+        connection.send_json(0, &json!({"v": 1, "client_id": APPLICATION_ID}))?;
         Ok(connection)
     }
 
-    fn tick(&mut self, activity: Option<&Activity>) -> Result<(), ipc::IpcError> {
+    fn tick(&mut self, activity: Option<&Activity>) -> Result<(), ipc::Error> {
         if self.ready && self.pending.is_none() && self.last.as_ref() != activity {
             return self.set_activity(activity);
         }
@@ -139,23 +133,20 @@ impl Connection {
         if !self.ready || self.pending.is_some() {
             self.waiting_ticks += 1;
             if self.waiting_ticks >= DEADLINE_TICKS {
-                return Err(ipc::IpcError::TimedOut);
+                return Err(ipc::Error::TimedOut);
             }
         }
         Ok(())
     }
 
-    fn set_activity(&mut self, activity: Option<&Activity>) -> Result<(), ipc::IpcError> {
-        self.nonce = self
-            .nonce
-            .checked_add(1)
-            .ok_or(ipc::IpcError::ResourceLimit)?;
+    fn set_activity(&mut self, activity: Option<&Activity>) -> Result<(), ipc::Error> {
+        self.nonce = self.nonce.checked_add(1).ok_or(ipc::Error::ResourceLimit)?;
         let nonce = format!("presence-{}", self.nonce);
         self.send_json(
             1,
             &json!({
                 "cmd": "SET_ACTIVITY", "nonce": nonce,
-                "args": { "pid": self.channel.client_process_id, "activity": activity },
+                "args": { "pid": std::process::id(), "activity": activity },
             }),
         )?;
         self.pending = Some(Pending {
@@ -166,20 +157,22 @@ impl Connection {
         Ok(())
     }
 
-    fn send_json(&self, opcode: u32, payload: &Value) -> Result<(), ipc::IpcError> {
-        let payload = serde_json::to_vec(payload).map_err(|_| ipc::IpcError::InvalidArgument)?;
-        ipc::write(&self.channel.channel, &frame(opcode, &payload)?)
+    fn send_json(&self, opcode: u32, payload: &Value) -> Result<(), ipc::Error> {
+        let payload = serde_json::to_vec(payload).map_err(|_| ipc::Error::InvalidArgument)?;
+        self.channel.write(&frame(opcode, &payload)?)
     }
 
-    fn read(&mut self) -> Result<(), ipc::IpcError> {
-        match ipc::read(&self.channel.channel, 4096) {
-            Ok(bytes) => {
+    fn read(&mut self) -> Result<(), ipc::Error> {
+        let mut buffer = [0_u8; 4096];
+        match self.channel.read(&mut buffer) {
+            Ok(count) => {
+                let bytes = &buffer[..count];
                 if self.buffer.len() + bytes.len() > MAX_PAYLOAD + 8 + 4096 {
-                    return Err(ipc::IpcError::ResourceLimit);
+                    return Err(ipc::Error::ResourceLimit);
                 }
                 self.buffer.extend(bytes);
             }
-            Err(ipc::IpcError::TimedOut) => return Ok(()),
+            Err(ipc::Error::TimedOut) => return Ok(()),
             Err(error) => return Err(error),
         }
         while let Some(DecodedFrame {
@@ -190,21 +183,23 @@ impl Connection {
         {
             match opcode {
                 1 => {
-                    let response = serde_json::from_slice(payload)
-                        .map_err(|_| ipc::IpcError::InvalidArgument)?;
+                    let response =
+                        serde_json::from_slice(payload).map_err(|_| ipc::Error::InvalidArgument)?;
                     self.accept_response(&response)?;
                 }
-                2 => return Err(ipc::IpcError::PeerClosed),
-                3 => ipc::write(&self.channel.channel, &frame(4, payload)?)?,
+                2 => return Err(ipc::Error::PeerClosed),
+                3 => self.channel.write(&frame(4, payload)?)?,
                 4 => {}
-                _ => return Err(ipc::IpcError::InvalidArgument),
+                _ => return Err(ipc::Error::InvalidArgument),
             }
             self.buffer.drain(..consumed);
         }
         Ok(())
     }
+}
 
-    fn accept_response(&mut self, response: &Value) -> Result<(), ipc::IpcError> {
+impl<T> Connection<T> {
+    fn accept_response(&mut self, response: &Value) -> Result<(), ipc::Error> {
         if response["evt"].as_str() == Some("READY") {
             self.ready = true;
             self.waiting_ticks = 0;
@@ -217,7 +212,7 @@ impl Connection {
             if response["evt"].as_str() == Some("ERROR")
                 || response["cmd"].as_str() != Some("SET_ACTIVITY")
             {
-                return Err(ipc::IpcError::Unavailable);
+                return Err(ipc::Error::Unavailable);
             }
             self.last = self.pending.take().and_then(|pending| pending.activity);
             self.waiting_ticks = 0;
@@ -226,9 +221,9 @@ impl Connection {
     }
 }
 
-fn frame(opcode: u32, payload: &[u8]) -> Result<Vec<u8>, ipc::IpcError> {
+fn frame(opcode: u32, payload: &[u8]) -> Result<Vec<u8>, ipc::Error> {
     if payload.len() > MAX_PAYLOAD {
-        return Err(ipc::IpcError::ResourceLimit);
+        return Err(ipc::Error::ResourceLimit);
     }
     let mut message = Vec::with_capacity(payload.len() + 8);
     message.extend(opcode.to_le_bytes());
@@ -243,7 +238,7 @@ struct DecodedFrame<'a> {
     consumed: usize,
 }
 
-fn next_frame(bytes: &[u8]) -> Result<Option<DecodedFrame<'_>>, ipc::IpcError> {
+fn next_frame(bytes: &[u8]) -> Result<Option<DecodedFrame<'_>>, ipc::Error> {
     let Some(header) = bytes.first_chunk::<8>() else {
         return Ok(None);
     };
@@ -251,7 +246,7 @@ fn next_frame(bytes: &[u8]) -> Result<Option<DecodedFrame<'_>>, ipc::IpcError> {
     let opcode = u32::from_le_bytes([a, b, c, d]);
     let length = u32::from_le_bytes([e, f, g, h]) as usize;
     if length > MAX_PAYLOAD {
-        return Err(ipc::IpcError::ResourceLimit);
+        return Err(ipc::Error::ResourceLimit);
     }
     let end = 8 + length;
     Ok(bytes.get(8..end).map(|payload| DecodedFrame {
@@ -286,17 +281,14 @@ mod tests {
         let invalid = [1, 0, 0, 0, 255, 255, 255, 255];
         assert!(matches!(
             next_frame(&invalid),
-            Err(ipc::IpcError::ResourceLimit)
+            Err(ipc::Error::ResourceLimit)
         ));
     }
 
     #[test]
     fn presence_and_clear_require_an_acknowledgement_for_the_exact_request() {
         let mut connection = Connection {
-            channel: ipc::Connection {
-                channel: "fixture".into(),
-                client_process_id: 42,
-            },
+            channel: (),
             buffer: Vec::new(),
             ready: false,
             last: None,

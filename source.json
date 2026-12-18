@@ -1,32 +1,40 @@
 {
     "name": "ALCOMD Discord Presence",
-    "description": "Show an approved Unity editing session in Discord desktop.",
+    "description": "Display your Unity editing activity with optional project details and custom text.",
     "author": {
         "name": "VRCLearn",
-        "url": "https://github.com/ALCOMD"
+        "email": "noreply@vrclearn.com",
+        "url": "https://github.com/VRCLearn"
     },
     "siteUrl": "https://alcomd.github.io/alcomd-discord-presence/",
-    "bannerUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/banner.png",
-    "bannerDarkUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/banner-dark.png",
-    "faviconUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/favicon.ico",
+    "bannerUrl": "website/alcomd-banner.png",
+    "bannerDarkUrl": "website/alcomd-banner-dark.png",
+    "faviconUrl": "website/alcomd-icon.ico",
     "infoLink": {
-        "url": "https://github.com/ALCOMD/alcomd-discord-presence",
-        "text": "View on GitHub"
+        "text": "GitHub",
+        "url": "https://github.com/ALCOMD/alcomd-discord-presence"
     },
     "localizations": {
         "zh-CN": {
-            "description": "在 Discord 桌面客户端中展示已授权的 Unity 编辑会话。"
+            "description": "展示 Unity 编辑活动，可选择显示项目详情和自定义文字。"
         },
         "ja-JP": {
-            "description": "許可した Unity の編集セッションを Discord デスクトップに表示します。"
+            "description": "Unity の編集アクティビティを表示します。プロジェクトの詳細やカスタムテキストも選択できます。"
+        },
+        "zh-TW": {
+            "description": "在 Discord 顯示 Unity 編輯活動，可選擇公開專案資訊或自訂文字。"
+        },
+        "ko-KR": {
+            "description": "Discord에 Unity 편집 활동을 표시합니다. 프로젝트 정보와 사용자 지정 문구를 선택할 수 있습니다."
         }
     },
-    "extensions": [
+    "theme": {
+        "color": "#6CB6FF",
+        "variant": "tonal-spot"
+    },
+    "githubRepos": [
         {
-            "id": "com.vrclearn.alcomd-discord-presence",
-            "releases": [
-                "https://github.com/ALCOMD/alcomd-discord-presence/releases/download/v0.1.0/alcomd-discord-presence-0.1.0.alcomdextension"
-            ]
+            "id": "com.vrclearn.alcomd-discord-presence"
         }
     ]
 }

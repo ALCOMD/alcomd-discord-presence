@@ -1,0 +1,21 @@
+name: Release extension
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions: {}
+jobs:
+  native:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ github.ref_type == 'tag' && github.ref_name || 'preview' }}
+  release:
+    needs: native
+    permissions:
+      contents: write
+      actions: write
+    uses: ALCOMD/Extension-Builder-Action/.github/workflows/release-extension.yml@main
+    with:
+      artifact: native-${{ github.run_attempt }}

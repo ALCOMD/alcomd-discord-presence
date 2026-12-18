@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       release_tag:
-        description: The validated stable tag for the Ubuntu release artifact
+        description: The validated stable tag for the multi-platform release artifact
         type: string
         required: true
 
@@ -21,7 +21,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-22.04, macos-15]
+        include:
+          - os: windows-2025
+            target: windows-x86_64
+            program: alcomd-discord-presence.exe
+          - os: ubuntu-22.04
+            target: linux-x86_64
+            program: alcomd-discord-presence
+          - os: macos-15
+            target: macos-aarch64
+            program: alcomd-discord-presence
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -34,36 +43,53 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
-      - name: Check, test and encode the component
+      - name: Test and build the native process
         shell: bash
         run: |
           cargo fmt --manifest-path backend/Cargo.toml -- --check
-          cargo fmt --manifest-path tools/component/Cargo.toml -- --check
           cargo clippy --locked --manifest-path backend/Cargo.toml --target-dir target/backend --all-targets -- -D warnings
-          cargo clippy --locked --manifest-path tools/component/Cargo.toml --target-dir target/tools --all-targets -- -D warnings
           cargo test --locked --manifest-path backend/Cargo.toml --target-dir target/backend
-          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path backend/Cargo.toml --target-dir target/backend
-          cargo run --locked --manifest-path tools/component/Cargo.toml --target-dir target/tools -- target/backend/wasm32-unknown-unknown/release/alcomd_extension_discord_backend.wasm target/extension.wasm
-      - name: Build a development package
-        shell: bash
-        run: |
-          python tools/package.py --component target/extension.wasm --out target/ALCOMD-Discord-Presence.alcomdextension
+          cargo build --locked --release --manifest-path backend/Cargo.toml --target-dir target/backend
+          python -B tests/native_smoke.py "target/backend/release/${{ matrix.program }}"
+          python -B -m unittest discover -s tests -v
+          python -B tools/package.py --binary "${{ matrix.target }}=target/backend/release/${{ matrix.program }}" --out target/ALCOMD-Discord-Presence.alcomdextension
           git diff --exit-code
-      - name: Build the GitHub Release assets
-        shell: bash
-        run: python tools/package.py --component target/extension.wasm --release-dir target/release
-      - name: Verify the release artifact
-        if: inputs.release_tag != '' && matrix.os == 'ubuntu-22.04'
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: python -B tools/publish_release.py verify --tag "$RELEASE_TAG" --assets target/release
-      - name: Upload the verified release artifact
-        if: inputs.release_tag != '' && matrix.os == 'ubuntu-22.04'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.target }}
+          path: target/backend/release/${{ matrix.program }}
+          if-no-files-found: error
+          overwrite: true
+
+  package:
+    needs: development-package
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: target
+      - name: Combine all native targets
+        run: |
+          python -B tools/package.py \
+            --binary windows-x86_64=target/native-windows-x86_64/alcomd-discord-presence.exe \
+            --binary linux-x86_64=target/native-linux-x86_64/alcomd-discord-presence \
+            --binary macos-aarch64=target/native-macos-aarch64/alcomd-discord-presence \
+            --release-dir target/release
+      - run: python -B tools/check_release.py target/release
+      - name: Upload the assembled release artifact
+        if: inputs.release_tag != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: discord-presence-release-${{ inputs.release_tag }}
+          name: native-${{ github.run_attempt }}
           path: target/release/
           if-no-files-found: error
           overwrite: true
